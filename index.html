@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="وب‌اپ حافظه و مرور اطلاعات خودرو برای بازار ایران" />
+  <title>یادیار خودرو</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">PWA آفلاین</div>
+        <h1>یادیار خودرو</h1>
+      </div>
+      <button id="installBtn" class="ghost-btn hidden">نصب</button>
+    </header>
+
+    <main class="content">
+      <section id="screen-dashboard" class="screen active">
+        <div class="hero-card">
+          <div>
+            <h2>مرور امروز</h2>
+            <p id="todaySummary">در حال بارگذاری…</p>
+          </div>
+          <button data-nav="review" class="primary-btn">شروع مرور</button>
+        </div>
+
+        <div class="grid two">
+          <article class="stat-card">
+            <span>کل کارت‌ها</span>
+            <strong id="statTotal">0</strong>
+          </article>
+          <article class="stat-card">
+            <span>عقب‌افتاده</span>
+            <strong id="statOverdue">0</strong>
+          </article>
+          <article class="stat-card">
+            <span>جدیدها</span>
+            <strong id="statNew">0</strong>
+          </article>
+          <article class="stat-card">
+            <span>میانگین تسلط</span>
+            <strong id="statMastery">0%</strong>
+          </article>
+        </div>
+
+        <section class="section-card">
+          <div class="section-head">
+            <h3>ثبت سریع</h3>
+            <button data-nav="add" class="text-btn">باز کردن فرم</button>
+          </div>
+          <form id="quickAddForm" class="stack-form">
+            <input name="brand" placeholder="برند: ایران‌خودرو / BMW" required />
+            <input name="model" placeholder="مدل: 528i / تارا" required />
+            <div class="grid two compact">
+              <input name="year" type="number" placeholder="سال" min="1300" max="2100" required />
+              <input name="trim" placeholder="تیپ / نسخه" />
+            </div>
+            <input name="price" placeholder="قیمت یا بازه: 7.9-8.4" />
+            <input name="options" placeholder="۳ آپشن مهم، با ویرگول" />
+            <textarea name="dealNotes" rows="3" placeholder="نکته کلیدی معامله"></textarea>
+            <button class="primary-btn" type="submit">ثبت سریع</button>
+          </form>
+        </section>
+
+        <section class="section-card">
+          <div class="section-head">
+            <h3>آخرین کارت‌ها</h3>
+            <button data-nav="cards" class="text-btn">همه</button>
+          </div>
+          <div id="recentCards" class="list"></div>
+        </section>
+      </section>
+
+      <section id="screen-add" class="screen">
+        <section class="section-card">
+          <div class="section-head"><h2>افزودن کارت</h2></div>
+          <form id="fullAddForm" class="stack-form">
+            <div class="grid two compact">
+              <input name="brand" placeholder="برند" required />
+              <input name="model" placeholder="مدل" required />
+            </div>
+            <div class="grid two compact">
+              <input name="year" type="number" placeholder="سال" min="1300" max="2100" required />
+              <input name="trim" placeholder="تیپ / نسخه" />
+            </div>
+            <div class="grid two compact">
+              <input name="priceMin" type="number" placeholder="حداقل قیمت" />
+              <input name="priceMax" type="number" placeholder="حداکثر قیمت" />
+            </div>
+            <div class="grid two compact">
+              <select name="gearbox">
+                <option value="">گیربکس</option>
+                <option value="manual">دستی</option>
+                <option value="auto">اتومات</option>
+                <option value="cvt">CVT</option>
+                <option value="dct">DCT</option>
+              </select>
+              <input name="engine" placeholder="موتور: 2.0T / TU5P" />
+            </div>
+            <input name="options" placeholder="آپشن‌ها، با ویرگول" />
+            <input name="weaknesses" placeholder="ضعف‌ها، با ویرگول" />
+            <textarea name="technicalNotes" rows="3" placeholder="نکات فنی"></textarea>
+            <textarea name="comparisonNotes" rows="3" placeholder="تفاوت با نسخه‌های مشابه"></textarea>
+            <textarea name="dealNotes" rows="3" placeholder="نکته معامله‌ای"></textarea>
+            <input name="tags" placeholder="برچسب‌ها، با ویرگول" />
+            <input name="source" placeholder="منبع یا لینک" />
+            <button class="primary-btn" type="submit">ذخیره کارت</button>
+          </form>
+        </section>
+      </section>
+
+      <section id="screen-cards" class="screen">
+        <section class="section-card">
+          <div class="section-head"><h2>کارت‌ها</h2></div>
+          <div class="grid two compact">
+            <input id="searchInput" placeholder="جست‌وجو: مدل، آپشن، قیمت…" />
+            <select id="sortSelect">
+              <option value="updated">جدیدترین</option>
+              <option value="due">مرور نزدیک</option>
+              <option value="mastery">ضعیف‌ترین</option>
+              <option value="year">سال</option>
+            </select>
+          </div>
+          <div id="cardsList" class="list"></div>
+        </section>
+      </section>
+
+      <section id="screen-review" class="screen">
+        <section class="review-shell">
+          <div class="section-head">
+            <h2>مرور روزانه</h2>
+            <span id="reviewCounter" class="muted"></span>
+          </div>
+          <article id="reviewCard" class="review-card empty">
+            کارت آماده نیست
+          </article>
+          <div class="reveal-wrap">
+            <button id="revealBtn" class="secondary-btn">نمایش پاسخ</button>
+          </div>
+          <div id="answerActions" class="grid two hidden">
+            <button class="score-btn bad" data-score="again">فراموش کردم</button>
+            <button class="score-btn warn" data-score="hard">سخت بود</button>
+            <button class="score-btn ok" data-score="good">خوب بود</button>
+            <button class="score-btn great" data-score="easy">کامل بلد بودم</button>
+          </div>
+        </section>
+      </section>
+
+      <section id="screen-stats" class="screen">
+        <section class="section-card">
+          <div class="section-head"><h2>آمار</h2></div>
+          <div class="grid two">
+            <article class="stat-card"><span>مرور سررسید</span><strong id="statsDue">0</strong></article>
+            <article class="stat-card"><span>مرور آینده</span><strong id="statsFuture">0</strong></article>
+            <article class="stat-card"><span>کارت قوی</span><strong id="statsStrong">0</strong></article>
+            <article class="stat-card"><span>کارت ضعیف</span><strong id="statsWeak">0</strong></article>
+          </div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-head"><h3>خروجی و ورودی داده</h3></div>
+          <div class="stack-actions">
+            <button id="exportBtn" class="primary-btn">خروجی JSON</button>
+            <label class="file-btn">
+              <input id="importInput" type="file" accept="application/json" hidden />
+              ورود JSON
+            </label>
+            <button id="seedBtn" class="ghost-btn">افزودن نمونه داده</button>
+            <button id="clearBtn" class="danger-btn">حذف همه داده‌ها</button>
+          </div>
+          <p class="hint">پیش از پاک‌سازی، خروجی بگیرید.</p>
+        </section>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-nav="dashboard">خانه</button>
+      <button class="nav-btn" data-nav="add">افزودن</button>
+      <button class="nav-btn" data-nav="cards">کارت‌ها</button>
+      <button class="nav-btn" data-nav="review">مرور</button>
+      <button class="nav-btn" data-nav="stats">آمار</button>
+    </nav>
+  </div>
+
+  <dialog id="detailDialog" class="detail-dialog">
+    <div class="dialog-head">
+      <h3 id="detailTitle">جزئیات</h3>
+      <button id="closeDialog" class="ghost-btn">بستن</button>
+    </div>
+    <div id="detailBody" class="detail-body"></div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
