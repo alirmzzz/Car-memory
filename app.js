@@ -1,509 +1,281 @@
-const DB_NAME = 'car-memory-db';
-const DB_VERSION = 1;
-const STORE = 'cards';
-let deferredPrompt = null;
+const STORAGE_KEY = 'car-memory-pwa-v2';
+const DAY = 24 * 60 * 60 * 1000;
+let db = loadDB();
+let currentView = 'dashboard';
 let reviewQueue = [];
 let reviewIndex = 0;
+let deferredPrompt = null;
+let tempForcedReview = null;
 
-const screens = [...document.querySelectorAll('.screen')];
-const navButtons = [...document.querySelectorAll('[data-nav]')];
-const installBtn = document.getElementById('installBtn');
-const quickAddForm = document.getElementById('quickAddForm');
-const fullAddForm = document.getElementById('fullAddForm');
-const cardsList = document.getElementById('cardsList');
-const recentCards = document.getElementById('recentCards');
-const searchInput = document.getElementById('searchInput');
-const sortSelect = document.getElementById('sortSelect');
-const reviewCard = document.getElementById('reviewCard');
-const revealBtn = document.getElementById('revealBtn');
-const answerActions = document.getElementById('answerActions');
-const reviewCounter = document.getElementById('reviewCounter');
-const detailDialog = document.getElementById('detailDialog');
-const detailBody = document.getElementById('detailBody');
-const detailTitle = document.getElementById('detailTitle');
+const els = {};
+['dueCount','totalCount','masteryAvg','staleCount','recentCards','adTextInput','parseAdBtn','sampleAdBtn','carForm','cardId','formTitle','brand','model','year','trim','priceMin','priceMax','gearbox','engine','options','weaknesses','technicalNotes','dealNotes','comparisonNotes','tags','source','duplicateAlert','resetFormBtn','searchInput','filterBrand','filterGearbox','sortBy','staleFilter','cardsList','resultCount','reviewProgress','reviewEmpty','reviewBox','reviewModeBadge','reviewHint','reviewQuestion','showAnswerBtn','reviewAnswer','gradeActions','statsGrid','exportAllBtn','importFile','seedBtn','wipeBtn','voiceFillBtn','exportOneBtn','detailDialog','detailContent','closeDetailBtn','installBtn'].forEach(id => els[id] = document.getElementById(id));
 
-function openDB() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onerror = () => reject(request.error);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      const store = db.createObjectStore(STORE, { keyPath: 'id' });
-      store.createIndex('updatedAt', 'updatedAt');
-      store.createIndex('dueAt', 'review.dueAt');
-    };
-    request.onsuccess = () => resolve(request.result);
-  });
+function loadDB(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw) return JSON.parse(raw);
+  }catch{}
+  return { cards: seedCards(), updatedAt: new Date().toISOString() };
 }
+function saveDB(){ db.updatedAt = new Date().toISOString(); localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }
+function uid(){ return 'c_' + Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4); }
+function nowISO(){ return new Date().toISOString(); }
+function splitList(v){ return String(v||'').split(/[،,\n]/).map(s=>normalizeText(s)).filter(Boolean); }
+function normalizeText(str){ return String(str||'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim(); }
+function formatPrice(min,max){ if(!min && !max) return 'قیمت ثبت نشده'; if(min && max && min !== max) return `${num(min)} تا ${num(max)} میلیون`; return `${num(max||min)} میلیون`; }
+function num(v){ return Number(v||0).toLocaleString('fa-IR'); }
+function daysUntil(date){ return Math.ceil((new Date(date).getTime() - Date.now()) / DAY); }
+function isStale(card){ return !card.priceUpdatedAt || (Date.now() - new Date(card.priceUpdatedAt).getTime()) > 14*DAY; }
+function dueCards(){ return db.cards.filter(c => new Date(c.review.dueAt).getTime() <= Date.now()); }
+function masteryClass(score){ if(score < 40) return 'low'; if(score < 70) return 'mid'; return 'high'; }
+function calcMasteryAvg(){ if(!db.cards.length) return 0; return Math.round(db.cards.reduce((a,c)=>a+(c.review.masteryScore||0),0)/db.cards.length); }
+function quickSearchScore(card, q){ if(!q) return 1; const hay = [card.brand,card.model,card.trim,card.engine,card.technicalNotes,card.dealNotes,card.comparisonNotes, ...(card.options||[]), ...(card.tags||[]), ...(card.weaknesses||[])].map(normalizeText).join(' | ').toLowerCase(); const qq = normalizeText(q).toLowerCase(); if(hay.includes(qq)) return 100; return qq.split(' ').reduce((acc,p)=> acc + (hay.includes(p)?10:0),0); }
 
-async function withStore(mode, action) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const store = tx.objectStore(STORE);
-    const result = action(store);
-    tx.oncomplete = () => resolve(result?.result ?? result);
-    tx.onerror = () => reject(tx.error);
-  });
+function seedCards(){
+  const base = new Date();
+  return [
+    createCard({brand:'BMW',model:'528i',year:2014,trim:'وارداتی ابوظبی',priceMin:7900,priceMax:8400,gearbox:'auto',engine:'2.0T',options:['Soft Close','iDrive','مموری صندلی'],weaknesses:['گرانی قطعات','حساسیت سرویس گیربکس'],dealNotes:'وضعیت رنگ و سرویس گیربکس و آپشن واقعی سریع چک شود.',comparisonNotes:'بین نیمه‌فول و فول تفاوت آپشن مهم است.',tags:['لوکس','بازار خاص']}, -1),
+    createCard({brand:'تارا',model:'V4',year:1404,trim:'اتومات',priceMin:1180,priceMax:1260,gearbox:'auto',engine:'TU5P',options:['۶ کیسه هوا','ESP','سانروف'],weaknesses:['بازار نوسانی','اختلاف قیمت شهرها'],dealNotes:'چک شود بیمه بدنه و سرویس‌های اولیه انجام شده باشد.',comparisonNotes:'از V2 آپشن بیشتری دارد.',tags:['ایران‌خودرو','نقدشوندگی خوب']}, -2),
+    createCard({brand:'دنا',model:'پلاس توربو',year:1404,trim:'اتومات آپشنال',priceMin:1270,priceMax:1370,gearbox:'auto',engine:'EF7 TC',options:['صندلی برقی','سانروف','کروز'],weaknesses:['حساسیت موتور','هزینه نگهداری بالاتر'],dealNotes:'سابقه داغی و نشتی و سرویس توربو حتماً پرسیده شود.',comparisonNotes:'آپشنال با نسخه معمولی اشتباه نشود.',tags:['سریع‌فروش','توربو']}, -3)
+  ];
 }
-
-const dbApi = {
-  getAll: async () => withStore('readonly', store => store.getAll()),
-  put: async (card) => withStore('readwrite', store => store.put(card)),
-  delete: async (id) => withStore('readwrite', store => store.delete(id)),
-  clear: async () => withStore('readwrite', store => store.clear()),
-};
-
-const aliases = {
-  'بي ام و': 'ب‌ام‌و',
-  'بی ام و': 'ب‌ام‌و',
-  'bmw': 'ب‌ام‌و',
-  'iran khodro': 'ایران‌خودرو',
-  'ikco': 'ایران‌خودرو',
-};
-
-function normalizeText(input = '') {
-  const raw = String(input)
-    .trim()
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-  return aliases[raw] || raw;
-}
-
-function splitTags(value = '') {
-  return value
-    .split(/[,،]/)
-    .map(v => v.trim())
-    .filter(Boolean);
-}
-
-function uid() {
-  return crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
-}
-
-function parsePriceRange(value = '') {
-  const cleaned = normalizeText(value).replace(/[^\d.-]/g, '');
-  if (!cleaned) return { priceMin: null, priceMax: null };
-  const parts = cleaned.split('-').map(Number).filter(n => !Number.isNaN(n));
-  if (!parts.length) return { priceMin: null, priceMax: null };
-  return { priceMin: parts[0], priceMax: parts[1] ?? parts[0] };
-}
-
-function formatPrice(card) {
-  if (!card.priceMin && !card.priceMax) return 'نامشخص';
-  if (card.priceMin && card.priceMax && card.priceMin !== card.priceMax) return `${card.priceMin} تا ${card.priceMax}`;
-  return `${card.priceMin || card.priceMax}`;
-}
-
-function formatGearbox(value) {
-  return ({ manual: 'دستی', auto: 'اتومات', cvt: 'CVT', dct: 'DCT' })[value] || 'نامشخص';
-}
-
-function nowIso() {
-  return new Date().toISOString();
-}
-
-function addDays(dateIso, days) {
-  const d = new Date(dateIso || Date.now());
-  d.setDate(d.getDate() + days);
-  return d.toISOString();
-}
-
-function createCard(data) {
-  const now = nowIso();
-  const base = {
-    id: uid(),
-    brand: data.brand.trim(),
-    model: data.model.trim(),
-    year: Number(data.year),
-    trim: data.trim?.trim() || '',
-    gearbox: data.gearbox || '',
-    engine: data.engine?.trim() || '',
-    priceMin: data.priceMin ? Number(data.priceMin) : null,
-    priceMax: data.priceMax ? Number(data.priceMax) : null,
-    options: splitTags(data.options),
-    weaknesses: splitTags(data.weaknesses),
-    technicalNotes: data.technicalNotes?.trim() || '',
-    comparisonNotes: data.comparisonNotes?.trim() || '',
-    dealNotes: data.dealNotes?.trim() || '',
-    tags: splitTags(data.tags),
-    source: data.source?.trim() || '',
-    createdAt: now,
-    updatedAt: now,
-    review: {
-      masteryScore: 0,
-      easeFactor: 2.5,
-      intervalDays: 0,
-      repetition: 0,
-      dueAt: now,
-      lastReviewedAt: '',
-      lapses: 0,
-    },
-  };
-  return base;
-}
-
-function quickCardFromForm(fd) {
-  const { priceMin, priceMax } = parsePriceRange(fd.get('price'));
-  return createCard({
-    brand: fd.get('brand'),
-    model: fd.get('model'),
-    year: fd.get('year'),
-    trim: fd.get('trim'),
-    priceMin,
-    priceMax,
-    options: fd.get('options'),
-    dealNotes: fd.get('dealNotes'),
-  });
-}
-
-function updateReview(card, score) {
-  const map = {
-    again: { interval: 1, mastery: -15, ease: -0.2, repetition: 0, lapse: 1 },
-    hard: { interval: 2, mastery: 5, ease: -0.05, repetition: 1, lapse: 0 },
-    good: { interval: 4, mastery: 12, ease: 0.02, repetition: 1, lapse: 0 },
-    easy: { interval: 7, mastery: 20, ease: 0.08, repetition: 1, lapse: 0 },
-  };
-  const rule = map[score];
-  const masteryScore = Math.max(0, Math.min(100, (card.review.masteryScore || 0) + rule.mastery));
-  const intervalDays = score === 'again'
-    ? 1
-    : Math.round(Math.max(rule.interval, (card.review.intervalDays || 1) * (card.review.easeFactor || 2.3) * (score === 'easy' ? 1.3 : 1)));
+function createCard(data, dueOffsetDays = 0){
+  const createdAt = new Date(Date.now() - Math.max(0, -dueOffsetDays) * DAY).toISOString();
   return {
-    ...card,
-    updatedAt: nowIso(),
-    review: {
-      ...card.review,
-      masteryScore,
-      easeFactor: Math.max(1.3, (card.review.easeFactor || 2.5) + rule.ease),
-      repetition: score === 'again' ? 0 : (card.review.repetition || 0) + rule.repetition,
-      intervalDays,
-      dueAt: addDays(nowIso(), intervalDays),
-      lastReviewedAt: nowIso(),
-      lapses: (card.review.lapses || 0) + rule.lapse,
-    },
+    id: uid(), brand: normalizeText(data.brand), model: normalizeText(data.model), year: Number(data.year), trim: normalizeText(data.trim||''), bodyType:'', gearbox:data.gearbox||'', engine: normalizeText(data.engine||''), priceMin:Number(data.priceMin)||null, priceMax:Number(data.priceMax)||null,
+    options:data.options||[], weaknesses:data.weaknesses||[], technicalNotes:normalizeText(data.technicalNotes||''), dealNotes:normalizeText(data.dealNotes||''), comparisonNotes:normalizeText(data.comparisonNotes||''), tags:data.tags||[], source:normalizeText(data.source||''), createdAt, updatedAt:nowISO(), priceUpdatedAt:nowISO(), review:{masteryScore:25,easeFactor:2.5,intervalDays:1,repetition:0,dueAt:new Date(Date.now()+dueOffsetDays*DAY).toISOString(),lastReviewedAt:null,lapses:0}
   };
 }
 
-function cardSearchHaystack(card) {
-  return normalizeText([
-    card.brand, card.model, card.trim, card.engine,
-    formatPrice(card),
-    ...(card.options || []), ...(card.weaknesses || []), ...(card.tags || []),
-    card.technicalNotes, card.comparisonNotes, card.dealNotes,
-  ].join(' '));
+function render(){ renderStats(); renderRecent(); renderFilters(); renderCards(); prepareReviewQueue(); renderReview(); renderStatsPage(); }
+function renderStats(){
+  els.dueCount.textContent = num(dueCards().length);
+  els.totalCount.textContent = num(db.cards.length);
+  els.masteryAvg.textContent = `${num(calcMasteryAvg())}%`;
+  els.staleCount.textContent = num(db.cards.filter(isStale).length);
 }
-
-function fuzzyMatch(card, q) {
-  if (!q) return true;
-  const hay = cardSearchHaystack(card);
-  const query = normalizeText(q);
-  if (hay.includes(query)) return true;
-  return query.split(' ').every(token => hay.includes(token));
+function renderRecent(){
+  const list = [...db.cards].sort((a,b)=> new Date(b.updatedAt)-new Date(a.updatedAt)).slice(0,4);
+  els.recentCards.innerHTML = list.length ? '' : '<div class="empty">هنوز کارتی ثبت نشده.</div>';
+  list.forEach(card => els.recentCards.appendChild(buildCardNode(card)));
 }
-
-function sortCards(cards, sortBy) {
-  const cloned = [...cards];
-  if (sortBy === 'year') return cloned.sort((a,b) => b.year - a.year);
-  if (sortBy === 'mastery') return cloned.sort((a,b) => (a.review.masteryScore||0) - (b.review.masteryScore||0));
-  if (sortBy === 'due') return cloned.sort((a,b) => new Date(a.review.dueAt) - new Date(b.review.dueAt));
-  return cloned.sort((a,b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+function renderFilters(){
+  const brands = [...new Set(db.cards.map(c=>c.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
+  const current = els.filterBrand.value;
+  els.filterBrand.innerHTML = '<option value="">همه برندها</option>' + brands.map(b=>`<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+  els.filterBrand.value = current;
 }
-
-async function getCards() {
-  const cards = await dbApi.getAll();
-  return Array.isArray(cards) ? cards : [];
+function filteredCards(){
+  const q = els.searchInput.value || '';
+  const brand = els.filterBrand.value || '';
+  const gearbox = els.filterGearbox.value || '';
+  const stale = els.staleFilter.value || '';
+  const sortBy = els.sortBy.value || 'updatedAt';
+  let list = db.cards.filter(card => {
+    if(brand && card.brand !== brand) return false;
+    if(gearbox && card.gearbox !== gearbox) return false;
+    if(stale === 'stale' && !isStale(card)) return false;
+    if(stale === 'due' && new Date(card.review.dueAt).getTime() > Date.now()) return false;
+    return quickSearchScore(card,q) > (q ? 0 : -1);
+  });
+  list.sort((a,b)=>{
+    if(sortBy === 'dueAt') return new Date(a.review.dueAt)-new Date(b.review.dueAt);
+    if(sortBy === 'mastery') return (a.review.masteryScore||0) - (b.review.masteryScore||0);
+    if(sortBy === 'priceMax') return (b.priceMax||b.priceMin||0) - (a.priceMax||a.priceMin||0);
+    return new Date(b.updatedAt)-new Date(a.updatedAt);
+  });
+  return list;
 }
-
-function cardTemplate(card) {
-  return `
-    <article class="card-item">
-      <div class="card-head">
-        <div>
-          <div class="card-title">${escapeHtml(card.brand)} ${escapeHtml(card.model)}</div>
-          <div class="card-sub">${card.year}${card.trim ? ' | ' + escapeHtml(card.trim) : ''}</div>
-        </div>
-        <div class="chip">${card.review.masteryScore || 0}%</div>
-      </div>
-      <div class="chips">
-        <span class="chip">قیمت: ${escapeHtml(formatPrice(card))}</span>
-        ${(card.options || []).slice(0,3).map(item => `<span class="chip">${escapeHtml(item)}</span>`).join('')}
-      </div>
-      <div class="card-actions">
-        <button class="secondary-btn" onclick="showDetail('${card.id}')">جزئیات</button>
-        <button class="icon-btn" onclick="duplicateCard('${card.id}')">کپی</button>
-        <button class="icon-btn" onclick="removeCard('${card.id}')">حذف</button>
-      </div>
-    </article>
-  `;
+function renderCards(){
+  const list = filteredCards();
+  els.cardsList.innerHTML = '';
+  els.resultCount.textContent = `${num(list.length)} نتیجه`;
+  if(!list.length){ els.cardsList.innerHTML = '<div class="empty">نتیجه‌ای پیدا نشد.</div>'; return; }
+  list.forEach(card => els.cardsList.appendChild(buildCardNode(card)));
 }
-
-function escapeHtml(value='') {
-  return String(value)
-    .replace(/&/g,'&amp;')
-    .replace(/</g,'&lt;')
-    .replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;')
-    .replace(/'/g,'&#039;');
+function buildCardNode(card){
+  const tpl = document.getElementById('cardTemplate').content.cloneNode(true);
+  tpl.querySelector('.card-title').textContent = `${card.brand} ${card.model}`;
+  tpl.querySelector('.meta').textContent = `${num(card.year)}${card.trim ? ' | ' + card.trim : ''}${card.engine ? ' | ' + card.engine : ''}`;
+  tpl.querySelector('.price-line').textContent = `قیمت: ${formatPrice(card.priceMin, card.priceMax)}`;
+  const mastery = tpl.querySelector('.mastery-badge');
+  mastery.textContent = `${num(card.review.masteryScore)}%`;
+  mastery.classList.add(masteryClass(card.review.masteryScore));
+  const chips = tpl.querySelector('.chips');
+  [...(card.options||[]).slice(0,3), ...(card.tags||[]).slice(0,2)].forEach(item => { const s = document.createElement('span'); s.className = 'chip'; s.textContent = item; chips.appendChild(s); });
+  tpl.querySelector('.deal-note').textContent = card.dealNotes || card.technicalNotes || 'یادداشت ثبت نشده';
+  tpl.querySelector('.btn-view').onclick = ()=> openDetail(card.id);
+  tpl.querySelector('.btn-edit').onclick = ()=> startEdit(card.id);
+  tpl.querySelector('.btn-review-now').onclick = ()=> forceReview(card.id);
+  tpl.querySelector('.btn-delete').onclick = ()=> deleteCard(card.id);
+  return tpl;
 }
-
-async function renderDashboard() {
-  const cards = await getCards();
-  const now = new Date();
-  const due = cards.filter(c => new Date(c.review.dueAt) <= now);
-  const overdue = cards.filter(c => new Date(c.review.dueAt) < now);
-  const newCards = cards.filter(c => !c.review.lastReviewedAt).length;
-  const avg = cards.length ? Math.round(cards.reduce((s,c) => s + (c.review.masteryScore || 0), 0) / cards.length) : 0;
-
-  document.getElementById('todaySummary').textContent = due.length
-    ? `${due.length} کارت آماده مرور است.`
-    : 'برای امروز کارت سررسید ندارید.';
-  document.getElementById('statTotal').textContent = cards.length;
-  document.getElementById('statOverdue').textContent = overdue.length;
-  document.getElementById('statNew').textContent = newCards;
-  document.getElementById('statMastery').textContent = `${avg}%`;
-  recentCards.innerHTML = sortCards(cards, 'updated').slice(0, 5).map(cardTemplate).join('') || '<div class="muted">هنوز کارتی ثبت نشده.</div>';
-}
-
-async function renderCards() {
-  const cards = await getCards();
-  const filtered = sortCards(cards.filter(c => fuzzyMatch(c, searchInput.value)), sortSelect.value);
-  cardsList.innerHTML = filtered.map(cardTemplate).join('') || '<div class="muted">نتیجه‌ای پیدا نشد.</div>';
-}
-
-async function showDetail(id) {
-  const cards = await getCards();
-  const card = cards.find(c => c.id === id);
-  if (!card) return;
-  detailTitle.textContent = `${card.brand} ${card.model}`;
-  detailBody.innerHTML = `
+function openDetail(id){
+  const c = db.cards.find(x=>x.id===id); if(!c) return;
+  els.detailContent.innerHTML = `
     <div class="detail-grid">
-      <div class="detail-block">
-        <div class="kv"><span>سال</span><div>${card.year || '-'}</div></div>
-        <div class="kv"><span>تیپ</span><div>${escapeHtml(card.trim || '-')}</div></div>
-        <div class="kv"><span>قیمت</span><div>${escapeHtml(formatPrice(card))}</div></div>
-        <div class="kv"><span>گیربکس</span><div>${escapeHtml(formatGearbox(card.gearbox))}</div></div>
-        <div class="kv"><span>موتور</span><div>${escapeHtml(card.engine || '-')}</div></div>
-      </div>
-      <div class="detail-block"><strong>آپشن‌ها</strong><div>${(card.options || []).length ? (card.options || []).map(x => `<span class="chip">${escapeHtml(x)}</span>`).join(' ') : '-'}</div></div>
-      <div class="detail-block"><strong>ضعف‌ها</strong><div>${(card.weaknesses || []).length ? (card.weaknesses || []).map(x => `<span class="chip">${escapeHtml(x)}</span>`).join(' ') : '-'}</div></div>
-      <div class="detail-block"><strong>نکات فنی</strong><div>${escapeHtml(card.technicalNotes || '-')}</div></div>
-      <div class="detail-block"><strong>تفاوت نسخه‌ها</strong><div>${escapeHtml(card.comparisonNotes || '-')}</div></div>
-      <div class="detail-block"><strong>نکته معامله‌ای</strong><div>${escapeHtml(card.dealNotes || '-')}</div></div>
-      <div class="detail-block"><strong>برچسب‌ها</strong><div>${(card.tags || []).length ? (card.tags || []).map(x => `<span class="chip">${escapeHtml(x)}</span>`).join(' ') : '-'}</div></div>
-      <div class="detail-block"><strong>مرور</strong><div>تسلط: ${card.review.masteryScore || 0}%<br>مرور بعدی: ${new Date(card.review.dueAt).toLocaleString('fa-IR')}</div></div>
+      <div class="detail-block"><h4>${escapeHtml(c.brand)} ${escapeHtml(c.model)}</h4><p>${escapeHtml(`${c.year}${c.trim ? ' | ' + c.trim : ''}${c.engine ? ' | ' + c.engine : ''}`)}</p></div>
+      <div class="detail-block"><h4>قیمت</h4><p>${escapeHtml(formatPrice(c.priceMin,c.priceMax))}</p></div>
+      <div class="detail-block"><h4>آپشن‌ها</h4><p>${escapeHtml((c.options||[]).join('، ') || 'ندارد')}</p></div>
+      <div class="detail-block"><h4>ضعف‌ها / ریسک‌ها</h4><p>${escapeHtml((c.weaknesses||[]).join('، ') || 'ثبت نشده')}</p></div>
+      <div class="detail-block"><h4>نکات فنی</h4><p>${escapeHtml(c.technicalNotes || 'ثبت نشده')}</p></div>
+      <div class="detail-block"><h4>نکات معامله</h4><p>${escapeHtml(c.dealNotes || 'ثبت نشده')}</p></div>
+      <div class="detail-block"><h4>تفاوت نسخه</h4><p>${escapeHtml(c.comparisonNotes || 'ثبت نشده')}</p></div>
+      <div class="detail-block"><h4>مرور</h4><p>تسلط: ${num(c.review.masteryScore)}٪\nمرور بعدی: ${new Date(c.review.dueAt).toLocaleString('fa-IR')}</p></div>
+      <div class="detail-block"><h4>منبع / برچسب‌ها</h4><p>${escapeHtml(c.source || '—')}\n${escapeHtml((c.tags||[]).join('، ') || '—')}</p></div>
     </div>`;
-  detailDialog.showModal();
+  els.detailDialog.showModal();
 }
-window.showDetail = showDetail;
-
-async function duplicateCard(id) {
-  const cards = await getCards();
-  const card = cards.find(c => c.id === id);
-  if (!card) return;
-  const copy = structuredClone(card);
-  copy.id = uid();
-  copy.createdAt = nowIso();
-  copy.updatedAt = nowIso();
-  await dbApi.put(copy);
-  await refreshAll();
+function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function startEdit(id){
+  const c = db.cards.find(x=>x.id===id); if(!c) return;
+  switchView('add');
+  els.formTitle.textContent = 'ویرایش کارت';
+  els.cardId.value = c.id; els.brand.value = c.brand; els.model.value = c.model; els.year.value = c.year; els.trim.value = c.trim||''; els.priceMin.value = c.priceMin||''; els.priceMax.value = c.priceMax||''; els.gearbox.value = c.gearbox||''; els.engine.value = c.engine||''; els.options.value = (c.options||[]).join('، '); els.weaknesses.value = (c.weaknesses||[]).join('، '); els.technicalNotes.value = c.technicalNotes||''; els.dealNotes.value = c.dealNotes||''; els.comparisonNotes.value = c.comparisonNotes||''; els.tags.value = (c.tags||[]).join('، '); els.source.value = c.source||'';
+  checkDuplicate();
 }
-window.duplicateCard = duplicateCard;
-
-async function removeCard(id) {
-  if (!confirm('این کارت حذف شود؟')) return;
-  await dbApi.delete(id);
-  await refreshAll();
+function resetForm(){ els.carForm.reset(); els.cardId.value=''; els.formTitle.textContent='افزودن کارت'; els.duplicateAlert.classList.add('hidden'); }
+function deleteCard(id){ if(!confirm('این کارت حذف شود؟')) return; db.cards = db.cards.filter(c=>c.id!==id); saveDB(); render(); }
+function getFormCard(){
+  return {
+    id: els.cardId.value || uid(), brand: normalizeText(els.brand.value), model: normalizeText(els.model.value), year: Number(els.year.value), trim: normalizeText(els.trim.value), gearbox: els.gearbox.value, engine: normalizeText(els.engine.value), priceMin: Number(els.priceMin.value)||null, priceMax: Number(els.priceMax.value)||null, options: splitList(els.options.value), weaknesses: splitList(els.weaknesses.value), technicalNotes: normalizeText(els.technicalNotes.value), dealNotes: normalizeText(els.dealNotes.value), comparisonNotes: normalizeText(els.comparisonNotes.value), tags: splitList(els.tags.value), source: normalizeText(els.source.value)
+  };
 }
-window.removeCard = removeCard;
-
-async function setupReview() {
-  const cards = await getCards();
-  reviewQueue = sortCards(cards.filter(c => new Date(c.review.dueAt) <= new Date()), 'mastery');
-  reviewIndex = 0;
-  renderCurrentReview();
+function upsertCard(data){
+  const existing = db.cards.find(c=>c.id===data.id);
+  if(existing){ Object.assign(existing, data, { updatedAt: nowISO(), priceUpdatedAt: data.priceMin || data.priceMax ? nowISO() : existing.priceUpdatedAt }); }
+  else{ db.cards.unshift({ ...createCard(data), id:data.id, updatedAt:nowISO(), priceUpdatedAt:(data.priceMin||data.priceMax)?nowISO():null }); }
+  saveDB(); render(); resetForm(); switchView('cards');
 }
-
-function reviewPrompt(card) {
-  const prompts = [
-    `مشخصات کلیدی ${card.brand} ${card.model} ${card.year} را بگو.`,
-    `بازه قیمت و تیپ ${card.brand} ${card.model} چیست؟`,
-    `۳ آپشن مهم ${card.brand} ${card.model} را یادآوری کن.`,
-    `نکته معامله‌ای اصلی برای ${card.brand} ${card.model} چیست؟`
+function checkDuplicate(){
+  const data = getFormCard();
+  const dupes = db.cards.filter(c => c.id !== data.id && normalizeText(c.brand) === data.brand && normalizeText(c.model) === data.model && Number(c.year) === data.year);
+  if(!dupes.length){ els.duplicateAlert.classList.add('hidden'); return; }
+  const top = dupes[0];
+  els.duplicateAlert.textContent = `احتمال تکراری: ${top.brand} ${top.model} ${num(top.year)} | قیمت ${formatPrice(top.priceMin, top.priceMax)}`;
+  els.duplicateAlert.classList.remove('hidden');
+}
+function prepareReviewQueue(){ reviewQueue = tempForcedReview ? [db.cards.find(c=>c.id===tempForcedReview)].filter(Boolean) : dueCards().sort((a,b)=> new Date(a.review.dueAt)-new Date(b.review.dueAt)); reviewIndex = Math.min(reviewIndex, Math.max(0, reviewQueue.length-1)); }
+function forceReview(id){ tempForcedReview = id; reviewIndex = 0; switchView('review'); renderReview(); }
+function reviewModes(card){
+  return [
+    {mode:'تشخیص آپشن', question:`این آپشن‌ها مربوط به کدام خودرو است؟\n${(card.options||[]).slice(0,4).join(' | ') || 'آپشن ثبت نشده'}`, answer:`${card.brand} ${card.model} ${card.year}${card.trim ? ' | ' + card.trim : ''}`},
+    {mode:'قیمت', question:`بازه قیمت تقریبی ${card.brand} ${card.model} ${card.year} چیست؟`, answer:formatPrice(card.priceMin, card.priceMax)},
+    {mode:'مقایسه', question:`تفاوت مهم این نسخه با نسخه مشابه چیست؟\n${card.brand} ${card.model}`, answer:card.comparisonNotes || 'ثبت نشده'},
+    {mode:'معامله', question:`نکته فشار مذاکره برای ${card.brand} ${card.model} چیست؟`, answer:card.dealNotes || card.technicalNotes || 'ثبت نشده'}
   ];
-  return prompts[Math.floor(Math.random() * prompts.length)];
 }
-
-function renderCurrentReview() {
-  if (!reviewQueue.length) {
-    reviewCard.className = 'review-card empty';
-    reviewCard.textContent = 'برای امروز کارت سررسید ندارید.';
-    reviewCounter.textContent = '0 / 0';
-    answerActions.classList.add('hidden');
-    return;
-  }
-  const card = reviewQueue[reviewIndex];
-  if (!card) {
-    reviewCard.className = 'review-card empty';
-    reviewCard.textContent = 'مرور امروز تمام شد.';
-    reviewCounter.textContent = `${reviewQueue.length} / ${reviewQueue.length}`;
-    answerActions.classList.add('hidden');
-    return;
-  }
-  reviewCard.className = 'review-card';
-  reviewCard.innerHTML = `
-    <div class="muted">کارت ${reviewIndex + 1} از ${reviewQueue.length}</div>
-    <div class="review-prompt">${escapeHtml(reviewPrompt(card))}</div>
-    <div class="review-answer" id="reviewAnswer">
-      <div class="detail-block"><strong>پاسخ</strong><div>
-        ${escapeHtml(card.brand)} ${escapeHtml(card.model)} ${card.year}${card.trim ? ' | ' + escapeHtml(card.trim) : ''}<br>
-        قیمت: ${escapeHtml(formatPrice(card))}<br>
-        گیربکس: ${escapeHtml(formatGearbox(card.gearbox))}<br>
-        آپشن‌ها: ${escapeHtml((card.options || []).join('، ') || '—')}<br>
-        نکته معامله: ${escapeHtml(card.dealNotes || '—')}
-      </div></div>
-    </div>
-  `;
-  reviewCounter.textContent = `${reviewIndex + 1} / ${reviewQueue.length}`;
-  answerActions.classList.add('hidden');
+function renderReview(){
+  prepareReviewQueue();
+  els.reviewProgress.textContent = `${reviewQueue.length ? reviewIndex+1 : 0} / ${reviewQueue.length}`;
+  if(!reviewQueue.length){ els.reviewEmpty.classList.remove('hidden'); els.reviewBox.classList.add('hidden'); return; }
+  els.reviewEmpty.classList.add('hidden'); els.reviewBox.classList.remove('hidden');
+  const card = reviewQueue[reviewIndex]; const modes = reviewModes(card); const current = modes[Math.abs(hashCode(card.id + (card.review.repetition||0))) % modes.length];
+  els.reviewModeBadge.textContent = current.mode; els.reviewHint.textContent = `${card.brand} ${card.model}`; els.reviewQuestion.textContent = current.question; els.reviewAnswer.textContent = `${current.answer}\n\nپاسخ کامل: ${card.brand} ${card.model} ${card.year}${card.trim ? ' | ' + card.trim : ''}\nآپشن‌ها: ${(card.options||[]).join('، ') || '—'}`; els.reviewAnswer.classList.add('hidden'); els.gradeActions.classList.add('hidden'); els.showAnswerBtn.classList.remove('hidden');
 }
-
-revealBtn.addEventListener('click', () => {
-  const answer = document.getElementById('reviewAnswer');
-  if (answer) {
-    answer.classList.add('visible');
-    answerActions.classList.remove('hidden');
-  }
-});
-
-answerActions.addEventListener('click', async (e) => {
-  const btn = e.target.closest('[data-score]');
-  if (!btn) return;
-  const current = reviewQueue[reviewIndex];
-  if (!current) return;
-  const updated = updateReview(current, btn.dataset.score);
-  await dbApi.put(updated);
-  reviewQueue[reviewIndex] = updated;
+function hashCode(str){ let h=0; for(let i=0;i<str.length;i++) h=((h<<5)-h)+str.charCodeAt(i)|0; return h; }
+function applyReviewGrade(card, grade){
+  const intervals = [1,2,4,7];
+  card.review.repetition = Math.max(0, (card.review.repetition||0) + (grade===0 ? 0 : 1));
+  if(grade===0) card.review.lapses = (card.review.lapses||0)+1;
+  card.review.intervalDays = intervals[grade] * Math.max(1, Math.ceil((card.review.repetition||1)/2));
+  card.review.lastReviewedAt = nowISO();
+  card.review.dueAt = new Date(Date.now() + card.review.intervalDays * DAY).toISOString();
+  card.review.masteryScore = Math.min(100, Math.max(0, (card.review.masteryScore||25) + [-18,-5,8,16][grade]));
+  card.updatedAt = nowISO();
+  saveDB();
+  if(tempForcedReview){ tempForcedReview = null; }
   reviewIndex += 1;
-  renderCurrentReview();
-  await refreshStats();
-  await renderDashboard();
-});
-
-async function refreshStats() {
-  const cards = await getCards();
-  const now = new Date();
-  const due = cards.filter(c => new Date(c.review.dueAt) <= now);
-  const future = cards.length - due.length;
-  const strong = cards.filter(c => (c.review.masteryScore || 0) >= 70).length;
-  const weak = cards.filter(c => (c.review.masteryScore || 0) < 30).length;
-  document.getElementById('statsDue').textContent = due.length;
-  document.getElementById('statsFuture').textContent = future;
-  document.getElementById('statsStrong').textContent = strong;
-  document.getElementById('statsWeak').textContent = weak;
+  render();
 }
-
-async function refreshAll() {
-  await renderDashboard();
-  await renderCards();
-  await refreshStats();
-  await setupReview();
-}
-
-function setActiveScreen(name) {
-  screens.forEach(screen => screen.classList.toggle('active', screen.id === `screen-${name}`));
-  document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.nav === name));
-  if (name === 'cards') renderCards();
-  if (name === 'review') setupReview();
-}
-
-navButtons.forEach(btn => {
-  btn.addEventListener('click', () => setActiveScreen(btn.dataset.nav));
-});
-
-quickAddForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const fd = new FormData(quickAddForm);
-  const card = quickCardFromForm(fd);
-  await dbApi.put(card);
-  quickAddForm.reset();
-  await refreshAll();
-  setActiveScreen('dashboard');
-});
-
-fullAddForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const fd = new FormData(fullAddForm);
-  const card = createCard(Object.fromEntries(fd.entries()));
-  await dbApi.put(card);
-  fullAddForm.reset();
-  await refreshAll();
-  setActiveScreen('cards');
-});
-
-searchInput.addEventListener('input', renderCards);
-sortSelect.addEventListener('change', renderCards);
-
-document.getElementById('closeDialog').addEventListener('click', () => detailDialog.close());
-
-document.getElementById('exportBtn').addEventListener('click', async () => {
-  const cards = await getCards();
-  const blob = new Blob([JSON.stringify({ exportedAt: nowIso(), cards }, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `car-memory-export-${Date.now()}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-});
-
-document.getElementById('importInput').addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const text = await file.text();
-  const data = JSON.parse(text);
-  if (!Array.isArray(data.cards)) return alert('فرمت فایل معتبر نیست.');
-  for (const card of data.cards) await dbApi.put(card);
-  await refreshAll();
-  alert('ورود داده انجام شد.');
-  e.target.value = '';
-});
-
-document.getElementById('clearBtn').addEventListener('click', async () => {
-  if (!confirm('همه داده‌ها حذف شود؟')) return;
-  await dbApi.clear();
-  await refreshAll();
-});
-
-document.getElementById('seedBtn').addEventListener('click', async () => {
-  const seed = [
-    createCard({ brand: 'BMW', model: '528i', year: 2014, trim: 'وارداتی', priceMin: 7900, priceMax: 8400, gearbox: 'auto', engine: '2.0T', options: 'Soft Close, مموری صندلی, iDrive', weaknesses: 'سرویس گیربکس, حساسیت توربو', dealNotes: 'تفاوت فول و نیمه‌فول سریع چک شود', tags: 'لوکس,سدان' }),
-    createCard({ brand: 'ایران‌خودرو', model: 'تارا', year: 1403, trim: 'V4', priceMin: 1100, priceMax: 1250, gearbox: 'auto', engine: 'TU5P', options: 'کروز کنترل, سانروف, 6 ایربگ', weaknesses: 'افت بازار برخی نسخه‌ها', dealNotes: 'سال و آپشن دقیق را با کارت خودرو تطبیق بده', tags: 'داخلی,اتومات' }),
-    createCard({ brand: 'مرسدس بنز', model: 'E200', year: 2015, trim: 'AMG', priceMin: 11000, priceMax: 12500, gearbox: 'auto', engine: '2.0T', options: 'پانوراما, رادار, گرمکن', weaknesses: 'هزینه نگه‌داری بالا', dealNotes: 'کارکرد و سوابق سرویس تعیین‌کننده‌اند', tags: 'بنز,لوکس' }),
+function renderStatsPage(){
+  const cards = db.cards;
+  const reviewed = cards.filter(c=>c.review.lastReviewedAt).length;
+  const low = cards.filter(c=>c.review.masteryScore < 40).length;
+  const high = cards.filter(c=>c.review.masteryScore >= 70).length;
+  const stats = [
+    ['کل کارت‌ها', cards.length],
+    ['مرور امروز', dueCards().length],
+    ['نیازمند آپدیت قیمت', cards.filter(isStale).length],
+    ['ضعیف‌تر از ۴۰٪', low],
+    ['بالای ۷۰٪', high],
+    ['مرورشده', reviewed]
   ];
-  for (const item of seed) await dbApi.put(item);
-  await refreshAll();
-});
-
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-  installBtn.classList.remove('hidden');
-});
-
-installBtn.addEventListener('click', async () => {
-  if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  installBtn.classList.add('hidden');
-});
-
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js');
+  els.statsGrid.innerHTML = stats.map(([k,v])=>`<article class="card stat-card"><span>${escapeHtml(k)}</span><strong>${num(v)}</strong></article>`).join('');
 }
 
-refreshAll();
+function switchView(name){ currentView = name; document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active', v.id === 'view-' + name)); document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active', b.dataset.nav === name)); if(name==='review') renderReview(); }
+function exportAll(){ const blob = new Blob([JSON.stringify(db,null,2)], {type:'application/json'}); downloadBlob(blob, `car-memory-backup-${Date.now()}.json`); }
+function exportOne(){ const data = getFormCard(); const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'}); downloadBlob(blob, `${normalizeText(data.brand||'card')}-${normalizeText(data.model||'item')}.json`); }
+function downloadBlob(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href); }
+function importFile(file){ const r = new FileReader(); r.onload = ()=>{ try{ const data = JSON.parse(r.result); if(Array.isArray(data.cards)) db = data; else if(data.brand && data.model) db.cards.unshift(createCard(data)); else throw new Error('bad'); saveDB(); render(); alert('ورود داده انجام شد.'); } catch{ alert('فایل معتبر نیست.'); } }; r.readAsText(file); }
+function wipeAll(){ if(!confirm('همه داده‌ها حذف شود؟')) return; db = { cards: [], updatedAt: nowISO() }; saveDB(); render(); resetForm(); }
+function fillParsedData(parsed){
+  switchView('add');
+  if(parsed.brand) els.brand.value = parsed.brand;
+  if(parsed.model) els.model.value = parsed.model;
+  if(parsed.year) els.year.value = parsed.year;
+  if(parsed.trim) els.trim.value = parsed.trim;
+  if(parsed.priceMin) els.priceMin.value = parsed.priceMin;
+  if(parsed.priceMax) els.priceMax.value = parsed.priceMax;
+  if(parsed.engine) els.engine.value = parsed.engine;
+  if(parsed.gearbox) els.gearbox.value = parsed.gearbox;
+  if(parsed.options?.length) els.options.value = parsed.options.join('، ');
+  if(parsed.source) els.source.value = parsed.source;
+  checkDuplicate();
+}
+function parseAdText(text){
+  const t = normalizeText(text);
+  const brands = ['BMW','بنز','مرسدس','پژو','تارا','دنا','هایما','BYD','بی وای دی','جک','فونیکس','لاماری','کی ام سی','کیا','هیوندای','رنو','تویوتا'];
+  const knownOptions = ['Soft Close','سافت کلوز','سانروف','مانیتور','مموری صندلی','گرمکن صندلی','ورود بدون کلید','استارت دکمه‌ای','کروز','صندلی برقی','۶ کیسه هوا','ESP','navi','iDrive'];
+  const parsed = { options: [], source: 'استخراج از متن آگهی' };
+  parsed.brand = brands.find(b=> t.toLowerCase().includes(b.toLowerCase())) || '';
+  const year = t.match(/(?:مدل|سال)?\s*(13\d{2}|14\d{2}|20\d{2})/);
+  if(year) parsed.year = Number(year[1]);
+  const priceMatches = [...t.matchAll(/(\d+[\d,\/]*)\s*(?:میلیارد|م|میلیون)?/g)].map(m=>m[1].replace(/[\/,]/g,''));
+  if(priceMatches.length){
+    const nums = priceMatches.map(Number).filter(Boolean);
+    const plausible = nums.filter(n => n >= 50 && n <= 50000);
+    if(plausible.length){ parsed.priceMin = Math.min(...plausible); parsed.priceMax = Math.max(...plausible); }
+  }
+  const modelMatch = t.match(/(?:BMW|بی ام و|بنز|مرسدس|تارا|دنا|هایما|BYD|پژو)\s*([A-Za-z0-9آ-ی+\- ]{1,20})/i);
+  if(modelMatch) parsed.model = normalizeText(modelMatch[1]).slice(0,20);
+  const engine = t.match(/(\d\.\d\s*[Tt]?|TU5P|EF7\s*TC|توربو)/);
+  if(engine) parsed.engine = normalizeText(engine[1]);
+  if(/اتومات|اتوماتیک/.test(t)) parsed.gearbox = 'auto'; else if(/دستی/.test(t)) parsed.gearbox = 'manual';
+  if(/وارداتی/.test(t)){ const m = t.match(/وارداتی\s+([آ-یA-Za-z ]{2,20})/); if(m) parsed.trim = 'وارداتی ' + normalizeText(m[1]); }
+  parsed.options = knownOptions.filter(o=> t.toLowerCase().includes(o.toLowerCase())).map(normalizeText);
+  return parsed;
+}
+function startVoiceFill(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ alert('مرورگر از ورود صوتی پشتیبانی نمی‌کند.'); return; }
+  const rec = new SR(); rec.lang = 'fa-IR'; rec.interimResults = false; rec.maxAlternatives = 1; rec.start();
+  toast('در حال گوش دادن...');
+  rec.onresult = e => {
+    const text = e.results[0][0].transcript;
+    els.technicalNotes.value = [els.technicalNotes.value, text].filter(Boolean).join('\n');
+    const parsed = parseAdText(text); fillParsedData(parsed); toast('متن صوتی ثبت شد.');
+  };
+  rec.onerror = ()=> alert('ورود صوتی ناموفق بود.');
+}
+function toast(msg){ const n=document.createElement('div'); n.className='install-toast'; n.textContent=msg; document.body.appendChild(n); setTimeout(()=>n.remove(),2200); }
+
+// Events
+els.carForm.addEventListener('submit', e => { e.preventDefault(); const data = getFormCard(); if(!data.brand || !data.model || !data.year){ alert('فیلدهای ستاره‌دار لازم است.'); return; } upsertCard(data); });
+['input','change'].forEach(evt => ['brand','model','year'].forEach(id=> els[id].addEventListener(evt, checkDuplicate)));
+els.resetFormBtn.onclick = resetForm;
+els.searchInput.oninput = renderCards; els.filterBrand.onchange = renderCards; els.filterGearbox.onchange = renderCards; els.sortBy.onchange = renderCards; els.staleFilter.onchange = renderCards;
+[...document.querySelectorAll('[data-nav]')].forEach(btn=> btn.onclick = ()=> switchView(btn.dataset.nav));
+els.showAnswerBtn.onclick = ()=> { els.reviewAnswer.classList.remove('hidden'); els.gradeActions.classList.remove('hidden'); els.showAnswerBtn.classList.add('hidden'); };
+[...document.querySelectorAll('[data-grade]')].forEach(btn=> btn.onclick = ()=> { const c = reviewQueue[reviewIndex]; if(c) applyReviewGrade(c, Number(btn.dataset.grade)); });
+els.exportAllBtn.onclick = exportAll; els.exportOneBtn.onclick = exportOne; els.importFile.onchange = e => e.target.files[0] && importFile(e.target.files[0]); els.seedBtn.onclick = ()=>{ if(!confirm('داده نمونه اضافه شود؟')) return; db.cards = [...seedCards(), ...db.cards]; saveDB(); render(); }; els.wipeBtn.onclick = wipeAll;
+els.parseAdBtn.onclick = ()=> fillParsedData(parseAdText(els.adTextInput.value)); els.sampleAdBtn.onclick = ()=> { els.adTextInput.value = 'BMW 528i مدل 2014 وارداتی ابوظبی قیمت 7900 تا 8400 میلیون موتور 2.0T گیربکس اتومات soft close مانیتور iDrive مموری صندلی سانروف'; };
+els.voiceFillBtn.onclick = startVoiceFill;
+els.closeDetailBtn.onclick = ()=> els.detailDialog.close();
+
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; els.installBtn.classList.remove('hidden'); });
+els.installBtn.onclick = async ()=> { if(!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; els.installBtn.classList.add('hidden'); };
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+
+render(); switchView('dashboard');
