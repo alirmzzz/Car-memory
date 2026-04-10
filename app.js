@@ -6,9 +6,21 @@ let reviewQueue = [];
 let reviewIndex = 0;
 let deferredPrompt = null;
 let tempForcedReview = null;
+let adVoiceRecognizer = null;
+const CAR_CATALOG = [
+  {brand:'BMW',model:'528i',year:2014,trim:'وارداتی',priceMin:7900,priceMax:8400,engine:'2.0T',gearbox:'auto',options:['Soft Close','iDrive','مموری صندلی'],dealNotes:'رنگ، سرویس گیربکس و واقعی‌بودن آپشن چک شود.',tags:['لوکس','وارداتی']},
+  {brand:'BMW',model:'X4',year:2016,trim:'28i',priceMin:10800,priceMax:12200,engine:'2.0T',gearbox:'auto',options:['xDrive','سانروف','کروز'],dealNotes:'سرویس جلوبندی و نشتی موتور چک شود.',tags:['شاسی‌بلند','بازار خاص']},
+  {brand:'مرسدس بنز',model:'E200',year:2015,trim:'فیس جدید',priceMin:11200,priceMax:12500,engine:'2.0T',gearbox:'auto',options:['مموری صندلی','سانروف','رادار'],dealNotes:'تصادف و افت قیمت قطعات بدنه مهم است.',tags:['بنز','لوکس']},
+  {brand:'تارا',model:'V4',year:1404,trim:'اتومات',priceMin:1180,priceMax:1260,engine:'TU5P',gearbox:'auto',options:['ESP','سانروف','۶ کیسه هوا'],dealNotes:'بیمه بدنه و سرویس اولیه چک شود.',tags:['ایران‌خودرو','سریع‌فروش']},
+  {brand:'دنا',model:'پلاس توربو',year:1404,trim:'اتومات آپشنال',priceMin:1270,priceMax:1370,engine:'EF7 TC',gearbox:'auto',options:['صندلی برقی','سانروف','کروز'],dealNotes:'توربو، نشتی و داغی موتور مهم است.',tags:['توربو','داخلی']},
+  {brand:'هایما',model:'S7 پلاس',year:1403,trim:'اتومات',priceMin:1750,priceMax:1950,engine:'1.8T',gearbox:'auto',options:['صندلی برقی','کروز','سانروف'],dealNotes:'سابقه گیربکس و جلوبندی چک شود.',tags:['SUV','بازار متوسط']},
+  {brand:'BYD',model:'Song Plus',year:2024,trim:'PHEV',priceMin:3200,priceMax:3900,engine:'هیبرید',gearbox:'auto',options:['360','رادار','سقف پانوراما'],dealNotes:'سلامت باتری و گارانتی مهم است.',tags:['هیبرید','چینی']},
+  {brand:'پژو',model:'207',year:1404,trim:'اتومات پانوراما',priceMin:980,priceMax:1120,engine:'TU5P',gearbox:'auto',options:['سقف شیشه‌ای','مانیتور','کروز'],dealNotes:'کارکرد واقعی و صدای جلوبندی بررسی شود.',tags:['داخلی','پرفروش']},
+  {brand:'هیوندای',model:'سوناتا هیبرید',year:2018,trim:'GLS+',priceMin:2950,priceMax:3450,engine:'هیبرید',gearbox:'auto',options:['گرمکن','سردکن','کروز'],dealNotes:'سلامت پک باتری و تست دیاگ مهم است.',tags:['هیبرید','کره‌ای']}
+];
 
 const els = {};
-['dueCount','totalCount','masteryAvg','staleCount','recentCards','adTextInput','parseAdBtn','sampleAdBtn','carForm','cardId','formTitle','brand','model','year','trim','priceMin','priceMax','gearbox','engine','options','weaknesses','technicalNotes','dealNotes','comparisonNotes','tags','source','duplicateAlert','resetFormBtn','searchInput','filterBrand','filterGearbox','sortBy','staleFilter','cardsList','resultCount','reviewProgress','reviewEmpty','reviewBox','reviewModeBadge','reviewHint','reviewQuestion','showAnswerBtn','reviewAnswer','gradeActions','statsGrid','exportAllBtn','importFile','seedBtn','wipeBtn','voiceFillBtn','exportOneBtn','detailDialog','detailContent','closeDetailBtn','installBtn'].forEach(id => els[id] = document.getElementById(id));
+['dueCount','totalCount','masteryAvg','staleCount','recentCards','adTextInput','parseAdBtn','sampleAdBtn','carForm','cardId','formTitle','brand','model','year','trim','priceMin','priceMax','gearbox','engine','options','weaknesses','technicalNotes','dealNotes','comparisonNotes','tags','source','duplicateAlert','resetFormBtn','searchInput','filterBrand','filterGearbox','sortBy','staleFilter','cardsList','resultCount','reviewProgress','reviewEmpty','reviewBox','reviewModeBadge','reviewHint','reviewQuestion','showAnswerBtn','reviewAnswer','gradeActions','statsGrid','exportAllBtn','importFile','seedBtn','wipeBtn','voiceFillBtn','exportOneBtn','detailDialog','detailContent','closeDetailBtn','installBtn','voiceAdBtn','voiceStatus','onlineSearchInput','onlineSearchBtn','onlineSearchSampleBtn','searchResults'].forEach(id => els[id] = document.getElementById(id));
 
 function loadDB(){
   try{
@@ -47,7 +59,7 @@ function createCard(data, dueOffsetDays = 0){
   };
 }
 
-function render(){ renderStats(); renderRecent(); renderFilters(); renderCards(); prepareReviewQueue(); renderReview(); renderStatsPage(); }
+function render(){ renderStats(); renderRecent(); renderFilters(); renderCards(); prepareReviewQueue(); renderReview(); renderStatsPage(); renderSearchResults(els.onlineSearchInput?.value || ''); }
 function renderStats(){
   els.dueCount.textContent = num(dueCards().length);
   els.totalCount.textContent = num(db.cards.length);
@@ -57,7 +69,15 @@ function renderStats(){
 function renderRecent(){
   const list = [...db.cards].sort((a,b)=> new Date(b.updatedAt)-new Date(a.updatedAt)).slice(0,4);
   els.recentCards.innerHTML = list.length ? '' : '<div class="empty">هنوز کارتی ثبت نشده.</div>';
-  list.forEach(card => els.recentCards.appendChild(buildCardNode(card)));
+  list.forEach(card => els.recentCards.appendChild(buildRecentPreviewNode(card)));
+}
+function buildRecentPreviewNode(card){
+  const item = document.createElement('button');
+  item.className = 'card recent-preview-item';
+  item.type = 'button';
+  item.innerHTML = `<div class="recent-preview-line"><strong>${escapeHtml(card.brand)} ${escapeHtml(card.model)}</strong> | ${escapeHtml(String(card.year))} | ${escapeHtml(formatPrice(card.priceMin, card.priceMax))}</div>`;
+  item.onclick = () => { switchView('cards'); els.searchInput.value = `${card.brand} ${card.model}`; renderCards(); };
+  return item;
 }
 function renderFilters(){
   const brands = [...new Set(db.cards.map(c=>c.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
@@ -204,6 +224,36 @@ function renderStatsPage(){
   els.statsGrid.innerHTML = stats.map(([k,v])=>`<article class="card stat-card"><span>${escapeHtml(k)}</span><strong>${num(v)}</strong></article>`).join('');
 }
 
+function searchCatalog(keyword){
+  const q = normalizeText(keyword).toLowerCase();
+  const merged = [];
+  const seen = new Set();
+  [...db.cards, ...CAR_CATALOG.map(c=>({ ...c, id:'catalog-'+normalizeText(c.brand+'-'+c.model+'-'+c.year) }))].forEach(item=>{
+    const key = normalizeText(`${item.brand}|${item.model}|${item.year}|${item.trim||''}`);
+    if(!seen.has(key)){ seen.add(key); merged.push(item); }
+  });
+  return merged.map(item=>({ item, score: quickSearchScore(item, q) })).filter(x=> q ? x.score > 0 : true).sort((a,b)=> b.score - a.score || (b.item.priceMax||0)-(a.item.priceMax||0)).slice(0,3);
+}
+function renderSearchResults(keyword=''){
+  const results = searchCatalog(keyword);
+  els.searchResults.innerHTML = '';
+  if(!normalizeText(keyword)){ els.searchResults.innerHTML = '<div class="empty">کلیدواژه را وارد کن.</div>'; return; }
+  if(!results.length){ els.searchResults.innerHTML = '<div class="empty">نتیجه‌ای پیدا نشد.</div>'; return; }
+  results.forEach(({item, score})=>{
+    const tpl = document.getElementById('searchResultTemplate').content.cloneNode(true);
+    tpl.querySelector('.result-title').textContent = `${item.brand} ${item.model}`;
+    tpl.querySelector('.result-meta').textContent = `${num(item.year)}${item.trim ? ' | ' + item.trim : ''}${item.engine ? ' | ' + item.engine : ''}`;
+    tpl.querySelector('.result-score').textContent = `امتیاز ${num(score)}`;
+    tpl.querySelector('.result-price').textContent = `قیمت: ${formatPrice(item.priceMin, item.priceMax)}`;
+    const chips = tpl.querySelector('.result-chips');
+    [...(item.options||[]).slice(0,3), ...(item.tags||[]).slice(0,2)].forEach(v=>{ const s=document.createElement('span'); s.className='chip'; s.textContent=v; chips.appendChild(s); });
+    tpl.querySelector('.result-note').textContent = item.dealNotes || item.technicalNotes || 'یادداشت ثبت نشده';
+    tpl.querySelector('.btn-result-open').onclick = ()=> fillParsedData(item);
+    tpl.querySelector('.btn-result-detail').onclick = ()=> { if(item.id && String(item.id).startsWith('catalog-')){ fillParsedData(item); switchView('add'); } else openDetail(item.id); };
+    els.searchResults.appendChild(tpl);
+  });
+}
+
 function switchView(name){ currentView = name; document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active', v.id === 'view-' + name)); document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active', b.dataset.nav === name)); if(name==='review') renderReview(); }
 function exportAll(){ const blob = new Blob([JSON.stringify(db,null,2)], {type:'application/json'}); downloadBlob(blob, `car-memory-backup-${Date.now()}.json`); }
 function exportOne(){ const data = getFormCard(); const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'}); downloadBlob(blob, `${normalizeText(data.brand||'card')}-${normalizeText(data.model||'item')}.json`); }
@@ -247,17 +297,38 @@ function parseAdText(text){
   parsed.options = knownOptions.filter(o=> t.toLowerCase().includes(o.toLowerCase())).map(normalizeText);
   return parsed;
 }
-function startVoiceFill(){
+function startVoiceFill(target='form'){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR){ alert('مرورگر از ورود صوتی پشتیبانی نمی‌کند.'); return; }
-  const rec = new SR(); rec.lang = 'fa-IR'; rec.interimResults = false; rec.maxAlternatives = 1; rec.start();
+  if(adVoiceRecognizer){ try{ adVoiceRecognizer.stop(); }catch{} adVoiceRecognizer = null; }
+  const rec = new SR();
+  adVoiceRecognizer = rec;
+  rec.lang = 'fa-IR';
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  els.voiceStatus.textContent = 'در حال گوش دادن... بعد از پایان مکث کن.';
   toast('در حال گوش دادن...');
   rec.onresult = e => {
-    const text = e.results[0][0].transcript;
-    els.technicalNotes.value = [els.technicalNotes.value, text].filter(Boolean).join('\n');
-    const parsed = parseAdText(text); fillParsedData(parsed); toast('متن صوتی ثبت شد.');
+    const text = Array.from(e.results).map(r=>r[0]?.transcript||'').join(' ').trim();
+    if(!text) return;
+    if(target === 'ad'){
+      els.adTextInput.value = text;
+      fillParsedData(parseAdText(text));
+    } else {
+      els.technicalNotes.value = [els.technicalNotes.value, text].filter(Boolean).join('\n');
+      fillParsedData(parseAdText(text));
+    }
+    els.voiceStatus.textContent = 'متن صوتی ثبت شد.';
   };
-  rec.onerror = ()=> alert('ورود صوتی ناموفق بود.');
+  rec.onerror = e => {
+    const code = e?.error || 'unknown';
+    const msg = code === 'not-allowed' ? 'دسترسی میکروفون داده نشده است.' : code === 'no-speech' ? 'صدایی تشخیص داده نشد.' : 'ورود صوتی ناموفق بود.';
+    els.voiceStatus.textContent = msg;
+    alert(msg);
+  };
+  rec.onend = ()=> { if(els.voiceStatus.textContent === 'در حال گوش دادن... بعد از پایان مکث کن.') els.voiceStatus.textContent = 'ورود صوتی پایان یافت.'; };
+  try{ rec.start(); }catch{ els.voiceStatus.textContent = 'شروع ضبط ناموفق بود.'; }
 }
 function toast(msg){ const n=document.createElement('div'); n.className='install-toast'; n.textContent=msg; document.body.appendChild(n); setTimeout(()=>n.remove(),2200); }
 
@@ -271,7 +342,11 @@ els.showAnswerBtn.onclick = ()=> { els.reviewAnswer.classList.remove('hidden'); 
 [...document.querySelectorAll('[data-grade]')].forEach(btn=> btn.onclick = ()=> { const c = reviewQueue[reviewIndex]; if(c) applyReviewGrade(c, Number(btn.dataset.grade)); });
 els.exportAllBtn.onclick = exportAll; els.exportOneBtn.onclick = exportOne; els.importFile.onchange = e => e.target.files[0] && importFile(e.target.files[0]); els.seedBtn.onclick = ()=>{ if(!confirm('داده نمونه اضافه شود؟')) return; db.cards = [...seedCards(), ...db.cards]; saveDB(); render(); }; els.wipeBtn.onclick = wipeAll;
 els.parseAdBtn.onclick = ()=> fillParsedData(parseAdText(els.adTextInput.value)); els.sampleAdBtn.onclick = ()=> { els.adTextInput.value = 'BMW 528i مدل 2014 وارداتی ابوظبی قیمت 7900 تا 8400 میلیون موتور 2.0T گیربکس اتومات soft close مانیتور iDrive مموری صندلی سانروف'; };
-els.voiceFillBtn.onclick = startVoiceFill;
+els.voiceFillBtn.onclick = ()=> startVoiceFill('form');
+els.voiceAdBtn.onclick = ()=> startVoiceFill('ad');
+els.onlineSearchBtn.onclick = ()=> renderSearchResults(els.onlineSearchInput.value);
+els.onlineSearchInput.oninput = ()=> renderSearchResults(els.onlineSearchInput.value);
+els.onlineSearchSampleBtn.onclick = ()=> { els.onlineSearchInput.value = 'تارا V4'; renderSearchResults(els.onlineSearchInput.value); };
 els.closeDetailBtn.onclick = ()=> els.detailDialog.close();
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; els.installBtn.classList.remove('hidden'); });

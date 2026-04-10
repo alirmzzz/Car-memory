@@ -49,14 +49,30 @@
         <div class="card">
           <div class="section-head">
             <h2>ثبت از متن آگهی</h2>
-            <span class="muted">نسخه ۲</span>
+            <span class="muted">نسخه ۳</span>
           </div>
-          <textarea id="adTextInput" rows="6" placeholder="متن آگهی دیوار/باما را بچسبان..."></textarea>
-          <div class="row gap">
+          <textarea id="adTextInput" rows="6" placeholder="متن آگهی دیوار/باما را بچسبان یا با صوت وارد کن..."></textarea>
+          <div class="row gap wrap">
             <button id="parseAdBtn" class="primary">استخراج اطلاعات</button>
             <button id="sampleAdBtn" class="ghost">نمونه</button>
+            <button id="voiceAdBtn" class="secondary">ورود صوتی متن آگهی</button>
           </div>
           <p class="hint">خروجی به فرم اضافه می‌شود؛ قبل از ذخیره بررسی کن.</p>
+          <div id="voiceStatus" class="hint"></div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2>جست‌وجوی سریع خودرو</h2>
+            <span class="muted">۳ نتیجه</span>
+          </div>
+          <input id="onlineSearchInput" placeholder="مثال: 528i یا تارا V4 یا سانروف" />
+          <div class="row gap wrap">
+            <button id="onlineSearchBtn" class="primary">جست‌وجو</button>
+            <button id="onlineSearchSampleBtn" class="ghost">نمونه</button>
+          </div>
+          <div id="searchResults" class="stack"></div>
+          <p class="hint">برای جست‌وجوی واقعی آنلاین نیاز به API یا بک‌اند است. این نسخه از دیتابیس داخلی و کارت‌های ثبت‌شده استفاده می‌کند و ۳ نتیجه نزدیک را نشان می‌دهد.</p>
         </div>
 
         <div class="card">
@@ -64,7 +80,7 @@
             <h2>کارت‌های اخیر</h2>
             <button data-nav="cards" class="ghost small">مشاهده همه</button>
           </div>
-          <div id="recentCards" class="stack"></div>
+          <div id="recentCards" class="stack recent-preview-list"></div>
         </div>
       </section>
 
@@ -250,6 +266,27 @@
         <button class="ghost small btn-edit">ویرایش</button>
         <button class="ghost small btn-review-now">مرور فوری</button>
         <button class="danger small btn-delete">حذف</button>
+      </div>
+    </article>
+  </template>
+
+
+
+  <template id="searchResultTemplate">
+    <article class="card result-item">
+      <div class="row between start">
+        <div>
+          <h3 class="result-title"></h3>
+          <div class="meta result-meta"></div>
+        </div>
+        <span class="badge result-score"></span>
+      </div>
+      <div class="price-line result-price"></div>
+      <div class="chips result-chips"></div>
+      <p class="deal-note result-note"></p>
+      <div class="row gap wrap">
+        <button class="ghost small btn-result-open">افزودن به فرم</button>
+        <button class="ghost small btn-result-detail">جزئیات</button>
       </div>
     </article>
   </template>
